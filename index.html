@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Balanced Transport Match</title>
+    <style>
+        body {
+            margin: 0;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #FF9800;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            touch-action: none;
+        }
+
+        #ui-layer {
+            text-align: center;
+            padding: 10px;
+            background: white;
+            width: 100%;
+            border-bottom: 5px solid #333;
+            z-index: 100;
+        }
+
+        #fuel-container {
+            width: 60%;
+            height: 25px;
+            background: #eee;
+            border-radius: 15px;
+            margin: 8px auto;
+            border: 3px solid #333;
+            overflow: hidden;
+        }
+        #fuel-bar {
+            width: 100%;
+            height: 100%;
+            background: #4CAF50;
+            transition: width 0.1s linear;
+        }
+
+        #game-canvas {
+            position: relative;
+            width: 95vw;
+            height: 70vh;
+            background: #81D4FA;
+            border: 6px solid #fff;
+            border-radius: 25px;
+            margin-top: 10px;
+            overflow: hidden;
+            background-image: linear-gradient(to bottom, #81D4FA 75%, #4CAF50 75%, #4CAF50 100%);
+        }
+
+        /* Adjusted Tag Size: Not too big, not too small */
+        .target-tag {
+            position: absolute;
+            padding: 12px 25px;
+            background: white;
+            color: #1A237E;
+            border-radius: 15px;
+            font-weight: bold;
+            border: 4px solid #1A237E;
+            z-index: 5;
+            font-size: 1.5rem; 
+            text-transform: lowercase;
+            white-space: nowrap;
+            box-shadow: 0 5px 0 #1A237E;
+            pointer-events: none;
+        }
+
+        /* Adjusted Emoji Size: Scaled for clarity without crowding */
+        .vehicle-emoji {
+            position: absolute;
+            font-size: 65px; 
+            cursor: grab;
+            z-index: 20;
+            filter: drop-shadow(0 5px 3px rgba(0,0,0,0.2));
+            user-select: none;
+            touch-action: none;
+        }
+
+        #status-text { font-size: 20px; font-weight: bold; color: #333; }
+
+        .btn {
+            padding: 12px 30px;
+            font-size: 18px;
+            cursor: pointer;
+            border-radius: 30px;
+            border: none;
+            color: white;
+            font-weight: bold;
+            margin: 5px;
+            background: #E91E63;
+        }
+
+        #overlay {
+            display: none;
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.85);
+            z-index: 500;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            color: white;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui-layer">
+        <div id="status-text">matched: <span id="count">0</span>/14 | fuel:</div>
+        <div id="fuel-container"><div id="fuel-bar"></div></div>
+        <button class="btn" onclick="startGame()">▶ start game</button>
+    </div>
+
+    <div id="game-canvas"></div>
+
+    <div id="overlay">
+        <h1 id="over-msg" style="font-size: 50px;"></h1>
+        <button class="btn" style="background:#2196F3;" onclick="location.reload()">try again</button>
+    </div>
+
+    <script>
+        const items = [
+            { n: "bike", e: "🚲" }, { n: "bus", e: "🚌" }, { n: "car", e: "🚗" },
+            { n: "mrt", e: "🚇" }, { n: "plane", e: "✈️" }, { n: "scooter", e: "🛵" },
+            { n: "taxi", e: "🚕" }, { n: "train", e: "🚆" }, { n: "boat", e: "🚤" },
+            { n: "ferry", e: " ferry ", e: "⛴️" }, { n: "truck", e: "🚚" }, { n: "motorcycle", e: "🏍️" },
+            { n: "helicopter", e: "🚁" }, { n: "cable car", e: "🚠" }
+        ];
+
+        let score = 0, fuel = 100, gameActive = false;
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const canvas = document.getElementById('game-canvas');
+
+        function playBeep(freq, type, dur) {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, ctx.currentTime);
+            g.gain.setValueAtTime(0.08, ctx.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + dur);
+            osc.connect(g); g.connect(ctx.destination);
+            osc.start(); osc.stop(ctx.currentTime + dur);
+        }
+
+        function startGame() {
+            if(gameActive) return;
+            gameActive = true;
+            
+            // Background Melody
+            const notes = [261, 329, 392, 349];
+            let step = 0;
+            setInterval(() => { if(gameActive) playBeep(notes[step++ % 4], 'sine', 0.5); }, 900);
+
+            // Fuel Logic
+            const drain = setInterval(() => {
+                if(!gameActive) { clearInterval(drain); return; }
+                fuel -= 0.1; 
+                document.getElementById('fuel-bar').style.width = fuel + "%";
+                if(fuel <= 0) endGame(false);
+            }, 100);
+
+            items.forEach(item => spawn(item));
+        }
+
+        function spawn(item) {
+            const tag = document.createElement('div');
+            tag.className = 'target-tag'; tag.innerText = item.n;
+            let tx = Math.random()*75, ty = Math.random()*60;
+            let tdx = (Math.random()-0.5)*0.25, tdy = (Math.random()-0.5)*0.25;
+            canvas.appendChild(tag);
+
+            const v = document.createElement('div');
+            v.className = 'vehicle-emoji'; v.innerText = item.e;
+            let vx = Math.random()*80, vy = Math.random()*80;
+            let vdx = (Math.random()-0.5)*0.35, vdy = (Math.random()-0.5)*0.35;
+            canvas.appendChild(v);
+
+            function animate() {
+                if(!gameActive) return;
+                if(!tag.dataset.done) {
+                    tx += tdx; ty += tdy;
+                    if(tx<0 || tx>80) tdx*=-1; if(ty<0 || ty>85) tdy*=-1;
+                    tag.style.left = tx+'%'; tag.style.top = ty+'%';
+                }
+                if(!v.dataset.drag && !v.dataset.done) {
+                    vx += vdx; vy += vdy;
+                    if(vx<0 || vx>85) vdx*=-1; if(vy<0 || vy>85) vdy*=-1;
+                    v.style.left = vx+'%'; v.style.top = vy+'%';
+                }
+                requestAnimationFrame(animate);
+            }
+            animate();
+
+            const onStart = (e) => {
+                if(v.dataset.done || !gameActive) return;
+                v.dataset.drag = "true";
+                if(e.cancelable) e.preventDefault();
+            };
+
+            const onMove = (e) => {
+                if(v.dataset.drag !== "true") return;
+                let clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                let clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                let r = canvas.getBoundingClientRect();
+                // Offset to center finger on emoji
+                v.style.left = (clientX - r.left - 35) + 'px';
+                v.style.top = (clientY - r.top - 35) + 'px';
+            };
+
+            const onEnd = () => {
+                if(v.dataset.drag !== "true") return;
+                v.dataset.drag = "";
+                const vR = v.getBoundingClientRect(), tR = tag.getBoundingClientRect();
+                if(!(vR.right < tR.left || vR.left > tR.right || vR.bottom < tR.top || vR.top > tR.bottom)) {
+                    v.dataset.done = "true"; tag.dataset.done = "true";
+                    v.style.display = "none"; tag.style.background = "#4CAF50";
+                    tag.style.color = "white"; tag.innerHTML = "✅ "+item.n;
+                    playBeep(800, 'sine', 0.3);
+                    score++; fuel = Math.min(100, fuel + 15);
+                    document.getElementById('count').innerText = score;
+                    if(score === 14) endGame(true);
+                } else {
+                    playBeep(150, 'sawtooth', 0.4);
+                }
+            };
+
+            v.addEventListener('touchstart', onStart, {passive: false});
+            window.addEventListener('touchmove', onMove, {passive: false});
+            window.addEventListener('touchend', onEnd);
+            v.addEventListener('mousedown', onStart);
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onEnd);
+        }
+
+        function endGame(win) {
+            gameActive = false;
+            const screen = document.getElementById('overlay');
+            screen.style.display = 'flex';
+            document.getElementById('over-msg').innerText = win ? "well done! you win!" : "out of fuel!";
+            document.getElementById('over-msg').style.color = win ? "#4CAF50" : "#F44336";
+        }
+    </script>
+</body>
+</html>
